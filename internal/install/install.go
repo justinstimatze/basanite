@@ -31,7 +31,7 @@ var Hooks = []Hook{
 		Why: "inject tic awareness at turn start"},
 	{Event: "MessageDisplay", Sub: "display",
 		Why: "show the demote rung instead of the tic"},
-	{Event: "PreToolUse", Sub: "writecheck", Matcher: "Write|Edit|mcp__linear__save_issue|mcp__linear__save_comment|mcp__linear__save_project|mcp__linear__save_document|mcp__linear__save_status_update",
+	{Event: "PreToolUse", Sub: "writecheck", Matcher: "^(Write|Edit|mcp__.+__(linear_createDocument|linear_createProjectUpdate|linear_updateDocument|linear_updateProjectUpdate|save_comment|save_document|save_issue|save_project|save_status_update))$",
 		Why: "name tics going into a file or a Linear ticket, document, or status update, where display never sees them"},
 }
 
