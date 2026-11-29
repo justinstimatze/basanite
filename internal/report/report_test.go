@@ -498,3 +498,28 @@ func TestHookEntriesMatchesWhatRenderHookPrints(t *testing.T) {
 		}
 	}
 }
+
+// HookEntries took the chronic share as a slice of the chronic lane and
+// appended risers to it, which wrote the riser over the next chronic entry;
+// the spill then read that entry back and listed the riser twice.
+func TestHookEntriesSpillDoesNotAlias(t *testing.T) {
+	entry := func(kind, lemma string, rate float64) Entry {
+		return Entry{Kind: kind, Lemma: lemma, Rate: rate,
+			Ladder: []Rung{{Word: "plainer-" + lemma}, {Word: lemma}}}
+	}
+	r := &Report{Entries: []Entry{
+		entry("chronic", "c1", 9), entry("chronic", "c2", 8),
+		entry("chronic", "c3", 7), entry("chronic", "c4", 6),
+		entry("riser", "r1", 5),
+	}}
+	got := r.HookEntries(5, 0, nil)
+	seen := map[string]int{}
+	for _, e := range got {
+		seen[e.Lemma]++
+	}
+	for _, want := range []string{"c1", "c2", "c3", "c4", "r1"} {
+		if seen[want] != 1 {
+			t.Errorf("%s appears %d times, want 1 (picked %v)", want, seen[want], seen)
+		}
+	}
+}

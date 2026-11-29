@@ -212,7 +212,9 @@ func (r *Report) HookEntries(maxWords, maxPhrases int, ledger *Ledger) []Entry {
 	// cap of five that is three chronic and two risers, and the lane that has
 	// gone unheard is the one that should win the odd slot.
 	chronicShare := (maxWords + 1) / 2
-	picked := take(chronic, chronicShare)
+	// a copy: take returns a subslice of chronic, and appending to it in
+	// place would overwrite the chronic entry the spill below reads next
+	picked := append([]Entry(nil), take(chronic, chronicShare)...)
 	picked = append(picked, take(risers, maxWords-len(picked))...)
 	// Spill: whichever lane came up short leaves room for the other.
 	if short := maxWords - len(picked); short > 0 {

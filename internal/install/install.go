@@ -120,6 +120,12 @@ func retarget(groups []any, sub, want, matcher string) (found bool, was string, 
 				continue
 			}
 			em["command"] = want
+			// keep a demurrage wrapper; report the command inside it, so a
+			// re-install onto the same binary reads as unchanged
+			if prefix, inner, ok := splitDemurrage(cmd); ok {
+				em["command"] = prefix + shQuote(want)
+				cmd = inner
+			}
 			if existing, _ := gm["matcher"].(string); existing != matcher && len(inner) == 1 {
 				gm["matcher"] = matcher
 				matcherChanged = true
@@ -130,14 +136,44 @@ func retarget(groups []any, sub, want, matcher string) (found bool, was string, 
 	return false, "", false
 }
 
-// isBasaniteSub reports whether cmd invokes `basanite <sub>`, at any path.
+// isBasaniteSub reports whether cmd invokes `basanite <sub>`, at any path,
+// bare or wrapped by demurrage.
 func isBasaniteSub(cmd, sub string) bool {
+	if _, inner, ok := splitDemurrage(cmd); ok {
+		cmd = inner
+	}
 	f := strings.Fields(cmd)
 	if len(f) < 2 || f[1] != sub {
 		return false
 	}
 	return filepath.Base(f[0]) == "basanite"
 }
+
+// splitDemurrage splits `demurrage run [--sync|--async] -- '<cmd>'`, the
+// form demurrage rewrites a hook into, into its prefix (everything up to the
+// quoted command) and the unquoted command. Same parse as demurrage's own
+// splitWrapper (demurrage wrap.go).
+func splitDemurrage(c string) (prefix, inner string, ok bool) {
+	for _, marker := range []string{" run -- ", " run --async -- ", " run --sync -- "} {
+		i := strings.Index(c, marker)
+		if i <= 0 {
+			continue
+		}
+		f := strings.Fields(c[:i])
+		if len(f) == 0 || !strings.HasSuffix(f[0], "demurrage") {
+			continue
+		}
+		q := c[i+len(marker):]
+		if len(q) < 2 || q[0] != '\'' || q[len(q)-1] != '\'' {
+			continue
+		}
+		return c[:i+len(marker)], strings.ReplaceAll(q[1:len(q)-1], `'\''`, "'"), true
+	}
+	return "", "", false
+}
+
+// shQuote single-quotes s for sh, the inverse of splitDemurrage's unquote.
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Remove strips every basanite registration, dropping groups left empty. The
 // uninstall path exists because a hook that fails silently by design is one
