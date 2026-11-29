@@ -28,8 +28,13 @@ const fixture = `{
 
 func loadFixture(t *testing.T) (*Settings, string) {
 	t.Helper()
+	return loadJSON(t, fixture)
+}
+
+func loadJSON(t *testing.T, body string) (*Settings, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Load(path)
@@ -252,11 +257,72 @@ func TestIsBasaniteSub(t *testing.T) {
 		{"/usr/bin/basanite-other hook", "hook", false},
 		{"/usr/bin/other basanite hook", "hook", false},
 		{"basanite", "hook", false},
+		{"/home/x/go/bin/demurrage run --sync -- '/home/x/go/bin/basanite hook'", "hook", true},
+		{"demurrage run --async -- 'basanite display'", "display", true},
+		{"demurrage run -- '/home/x/go/bin/basanite hook'", "hook", true},
+		{"/home/x/go/bin/demurrage run --sync -- '/home/x/go/bin/basanite hook'", "display", false},
+		{"demurrage run --sync -- '/usr/bin/other basanite hook'", "hook", false},
 		{"", "hook", false},
 	}
 	for _, c := range cases {
 		if got := isBasaniteSub(c.cmd, c.sub); got != c.want {
 			t.Errorf("isBasaniteSub(%q, %q) = %v, want %v", c.cmd, c.sub, got, c.want)
 		}
+	}
+}
+
+// demurrage wraps a hook as `demurrage run [--sync|--async] -- '<cmd>'`.
+// A wrapped basanite hook must read as registered, be repointed in place
+// with its wrapper kept, and come out on -uninstall.
+const wrappedFixture = `{"hooks": {"UserPromptSubmit": [{"matcher": "", "hooks": [
+  {"type": "command", "command": "/d/demurrage run --sync -- '/old/basanite hook'"}]}]}}`
+
+func loadWrapped(t *testing.T) *Settings {
+	t.Helper()
+	s, _ := loadJSON(t, wrappedFixture)
+	return s
+}
+
+func promptCommands(t *testing.T, s *Settings) []string {
+	t.Helper()
+	b, _ := s.Bytes()
+	var got struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string } `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, g := range got.Hooks["UserPromptSubmit"] {
+		for _, h := range g.Hooks {
+			out = append(out, h.Command)
+		}
+	}
+	return out
+}
+
+func TestWrappedHookIsRegistered(t *testing.T) {
+	if _, ok := loadWrapped(t).Registered()["UserPromptSubmit"]; !ok {
+		t.Fatal("a demurrage-wrapped basanite hook must count as registered")
+	}
+}
+
+func TestApplyRepointsWrappedHookKeepingWrapper(t *testing.T) {
+	s := loadWrapped(t)
+	s.Apply("/new/basanite")
+	cmds := promptCommands(t, s)
+	want := "/d/demurrage run --sync -- '/new/basanite hook'"
+	if len(cmds) != 1 || cmds[0] != want {
+		t.Fatalf("UserPromptSubmit commands = %q, want exactly [%q]", cmds, want)
+	}
+}
+
+func TestRemoveStripsWrappedHook(t *testing.T) {
+	s := loadWrapped(t)
+	s.Remove()
+	if cmds := promptCommands(t, s); len(cmds) != 0 {
+		t.Fatalf("wrapped hook survived -uninstall: %q", cmds)
 	}
 }
