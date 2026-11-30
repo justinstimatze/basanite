@@ -21,7 +21,7 @@ import (
 const (
 	// DefaultModel is a cheap classify-from-options model; the judgment is a
 	// three-way label plus a select-from-the-ladder, not generation.
-	DefaultModel     = "claude-haiku-4-5-20251001"
+	DefaultModel     = "claude-haiku-5-5"
 	apiEndpoint      = "https://api.anthropic.com/v1/messages"
 	anthropicVersion = "2023-06-01"
 )
@@ -104,9 +104,9 @@ func (j *cellJudge) complete(schema map[string]any, payload string) (string, err
 	body := map[string]any{
 		"model":      j.model,
 		"max_tokens": 512,
-		// temperature 0: the verdict is a classification, and a cached
-		// verdict should be a stable fact, not a per-run coin flip
-		"temperature": 0,
+		// No temperature: Haiku 5.5 rejects non-default sampling values.
+		// The forced tool and the enum schema keep the verdict stable, and
+		// the verdict cache makes each word's answer a fixed fact.
 		"system": []map[string]any{{
 			"type":          "text",
 			"text":          Instructions,
