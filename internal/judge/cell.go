@@ -118,8 +118,9 @@ func (j *cellJudge) complete(schema map[string]any, payload string) (string, err
 			"description":  "Record the judgment for this word.",
 			"input_schema": schema,
 		}},
-		"tool_choice": map[string]any{"type": "tool", "name": "verdict"},
 	}
+	// Sonnet/Opus/Fable 5.5 return a 400 on a forced tool_choice.
+	forceTool(body, "verdict")
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return "", err
