@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **`basanite follow`** keeps `known-tics.txt` in step with Wikipedia's "Signs
+  of AI writing". It adds a term only after it has stayed on the page for a
+  week and only if your own transcripts already use it at the rate a curated
+  entry needs to be shown. Terms you delete are never added back. A weekly
+  systemd timer is in `contrib/systemd/`. On its first live run (page revision
+  1391530170, 30 days, 19,902 turns) it would add nothing: 74 of 95 terms never
+  occur, and the two phrases that came near ("such as", "of course") are kept
+  out by the parenthetical-qualifier rule and the 3-project floor.
+
 ## v0.14.0 (2026-09-10) — three deferred gaps, closed
 
 Three gaps named and set aside earlier today while building glyph mode and
