@@ -1,0 +1,9 @@
+[Unit]
+Description=basanite: add terms from Wikipedia's Signs of AI writing that your transcripts use
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/go/bin/basanite follow
+Nice=10

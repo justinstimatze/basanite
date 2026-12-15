@@ -57,6 +57,7 @@ usage: basanite <command> [flags]
   ledger          flagged tics over time — is a tic's rate falling?
                   (-swaps: what got replaced on screen; -verdicts: judge churn)
   audit           which curated known-tics entries have ever fired?
+  follow          add terms from Wikipedia's "Signs of AI writing" that you use
   version         print version
 
 Run 'basanite <command> -h' for command flags. See README.md for data setup.
@@ -88,6 +89,8 @@ func main() {
 		err = runHook(args)
 	case "audit":
 		err = runAudit(args)
+	case "follow":
+		err = runFollow(args)
 	case "install":
 		err = runInstall(args)
 	case "check":

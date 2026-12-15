@@ -34,6 +34,7 @@ basanite writecheck      # PreToolUse entry: name tics in text about to enter a 
 basanite ledger          # flagged tics over time — is a tic's rate falling, and did it ever reach a prompt?
                          #   -swaps: what the display hook replaced; -verdicts: does the judge answer the same twice?
 basanite audit           # which curated known-tics entries have ever fired?
+basanite follow          # add terms from Wikipedia's "Signs of AI writing" that you already use
 basanite version
 ```
 
@@ -541,6 +542,46 @@ list it never opened is the exact failure it exists to catch.
 
 It reads the whole window in one pass and takes a few minutes on a large
 corpus — it's an occasional command, not part of any loop.
+
+### Following Wikipedia's "Signs of AI writing" (`follow`)
+
+[Wikipedia:Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+is the field guide WikiProject AI Cleanup keeps, and its "Words to watch" boxes
+change most weeks. `basanite follow` reads the page through the MediaWiki API,
+takes the plain terms from those boxes, and appends to your `known-tics.txt`
+the ones that pass two tests:
+
+- the term has stayed on the page for a week (`-min-age`), since anyone can
+  edit it, and a term that leaves and comes back starts its week again;
+- your own transcripts use it at the rate a curated entry needs before the
+  report ever shows it: a word at 0.2 per 1k tokens in 3 or more projects, a
+  phrase 5 or more times in 3 or more projects (`-days 30`).
+
+Most of the page is encyclopedia register. On its first run against 30 days
+of one user's transcripts, 74 of 95 terms never occurred and none cleared the
+floor, so expect most weeks to add nothing. Terms with slots or ellipses are
+templates and are skipped, and so is a phrase the page qualifies in
+parentheses: "such as" is only a sign before an exhaustive list, and a
+verbatim match would count every use.
+
+A term `follow` added and you later deleted is recorded in `~/.local/state/basanite/follow.json` and never added back, and nothing is
+removed when the page drops a term; `audit` is how to find entries that have
+stopped firing. Each addition is commented with the page revision it came
+from (the page is CC BY-SA 4.0), and `-dry-run` shows what would be added.
+It makes one request to Wikipedia and no model calls.
+
+To run it weekly with systemd:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp contrib/systemd/basanite-follow.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now basanite-follow.timer
+```
+
+The service expects the binary at `~/go/bin/basanite`; edit `ExecStart` if
+yours is elsewhere. On other systems, a weekly cron line running
+`basanite follow` does the same.
 
 ## Data
 
