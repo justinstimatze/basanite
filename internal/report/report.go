@@ -49,6 +49,10 @@ type Entry struct {
 	Uses         int       `json:"uses"`
 	Ladder       []Rung    `json:"ladder"`          // weakest -> strongest, includes the lemma itself
 	Spark        []float64 `json:"spark,omitempty"` // trailing weekly per-1k rates, oldest -> newest; -1 marks a gap (no tokens that week)
+
+	// noLadder marks a familiar word whose judge named no rung: the hook
+	// prints the note alone. Set only on the hook's copy, never stored.
+	noLadder bool
 }
 
 // Report is the persisted pipeline output.
@@ -166,13 +170,62 @@ func Load(path string) (*Report, error) {
 //
 // Either lane's unused share spills to the other, so a quiet week for one still
 // fills the budget rather than shrinking the injection.
+//
+// A word already shown familiarAfter times gets the short line. When the
+// judge named a rung, the line is that rung and nothing else; when it named
+// none, the ladder had nothing that fits ("hook" has no plain synonym in its
+// hook sense), so the line is the judge's note alone. The full ladder and note
+// are what a new word needs; by the thirtieth showing they are the same bytes
+// going to every session, and they were most of the block's cost.
 func (r *Report) RenderHook(maxWords, maxPhrases int, ledger *Ledger) string {
 	sub := &Report{GeneratedAt: r.GeneratedAt}
 	for _, e := range r.HookEntries(maxWords, maxPhrases, ledger) {
 		e.JudgeNote = firstSentence(e.JudgeNote)
+		if familiar(e.Lemma, ledger) {
+			e = shortForm(e)
+		}
 		sub.Entries = append(sub.Entries, e)
 	}
 	return sub.Render(false)
+}
+
+// familiarAfter is how many showings make a word familiar.
+const familiarAfter = 30
+
+func familiar(lemma string, ledger *Ledger) bool {
+	if ledger == nil {
+		return false
+	}
+	le := ledger.Lemmas[lemma]
+	return le != nil && le.Injected >= familiarAfter
+}
+
+// shortForm cuts an entry to the judge's rung and the lemma, or, when the
+// judge named no rung in the shown window, to the judge's note. With neither
+// it falls back to the rung just below the lemma. A phrase has no ladder and
+// is returned as is.
+func shortForm(e Entry) Entry {
+	if e.Kind == "phrase" {
+		return e
+	}
+	trimmed := trimLadder(e.Ladder, e.Lemma)
+	if len(trimmed) < 2 {
+		return e
+	}
+	self := trimmed[len(trimmed)-1]
+	for _, r := range trimmed[:len(trimmed)-1] {
+		if r.Word == e.DemoteTo {
+			e.JudgeNote = ""
+			e.Ladder = []Rung{r, self}
+			return e
+		}
+	}
+	if e.JudgeNote != "" {
+		e.noLadder = true
+		return e
+	}
+	e.Ladder = []Rung{trimmed[len(trimmed)-2], self}
+	return e
 }
 
 // HookEntries is the selection RenderHook prints: the entries that actually
@@ -329,6 +382,11 @@ func (r *Report) Render(showSpark bool) string {
 		}
 		if !e.renderable() {
 			continue // nothing below the target: no demotion to offer
+		}
+		if e.noLadder {
+			fmt.Fprintf(&b, "  %s (%s): %s\n", e.Lemma, e.note(), e.JudgeNote)
+			rendered++
+			continue
 		}
 		trimmed := trimLadder(e.Ladder, e.Lemma)
 		words := make([]string, 0, len(trimmed))
