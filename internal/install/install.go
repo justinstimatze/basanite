@@ -122,8 +122,8 @@ func retarget(groups []any, sub, want, matcher string) (found bool, was string, 
 			em["command"] = want
 			// keep a demurrage wrapper; report the command inside it, so a
 			// re-install onto the same binary reads as unchanged
-			if prefix, inner, ok := splitDemurrage(cmd); ok {
-				em["command"] = prefix + shQuote(want)
+			if rewrap, inner, ok := splitDemurrage(cmd); ok {
+				em["command"] = rewrap(want)
 				cmd = inner
 			}
 			if existing, _ := gm["matcher"].(string); existing != matcher && len(inner) == 1 {
@@ -149,11 +149,47 @@ func isBasaniteSub(cmd, sub string) bool {
 	return filepath.Base(f[0]) == "basanite"
 }
 
-// splitDemurrage splits `demurrage run [--sync|--async] -- '<cmd>'`, the
-// form demurrage rewrites a hook into, into its prefix (everything up to the
-// quoted command) and the unquoted command. Same parse as demurrage's own
-// splitWrapper (demurrage wrap.go).
-func splitDemurrage(c string) (prefix, inner string, ok bool) {
+// splitDemurrage reads the two shapes demurrage rewrites a hook into and
+// returns a function that wraps a replacement command the same way, plus the
+// unquoted command inside. The current shape guards on the binary existing:
+//
+//	if [ -x 'D' ]; then 'D' run --sync -- 'CMD'; else eval 'CMD'; fi
+//
+// and the legacy one is `D run [--sync|--async] -- 'CMD'`. Same parse as
+// demurrage's own splitWrapper (demurrage wrap.go).
+func splitDemurrage(c string) (rewrap func(string) string, inner string, ok bool) {
+	if rest, found := strings.CutPrefix(c, "if [ -x "); found {
+		return splitGuarded(rest)
+	}
+	return splitLegacy(c)
+}
+
+// splitGuarded parses the guarded shape after its leading "if [ -x ".
+func splitGuarded(rest string) (func(string) string, string, bool) {
+	exe, rest, ok := shWord(rest)
+	if !ok {
+		return nil, "", false
+	}
+	for _, mode := range []string{"sync", "async"} {
+		head := " ]; then " + shQuote(exe) + " run --" + mode + " -- "
+		tail, found := strings.CutPrefix(rest, head)
+		if !found {
+			continue
+		}
+		orig, after, ok := shWord(tail)
+		if !ok || after != "; else eval "+shQuote(orig)+"; fi" {
+			return nil, "", false
+		}
+		prefix := "if [ -x " + shQuote(exe) + head
+		return func(cmd string) string {
+			return prefix + shQuote(cmd) + "; else eval " + shQuote(cmd) + "; fi"
+		}, orig, true
+	}
+	return nil, "", false
+}
+
+// splitLegacy parses `D run [--sync|--async] -- 'CMD'`.
+func splitLegacy(c string) (func(string) string, string, bool) {
 	for _, marker := range []string{" run -- ", " run --async -- ", " run --sync -- "} {
 		i := strings.Index(c, marker)
 		if i <= 0 {
@@ -163,13 +199,38 @@ func splitDemurrage(c string) (prefix, inner string, ok bool) {
 		if len(f) == 0 || !strings.HasSuffix(f[0], "demurrage") {
 			continue
 		}
-		q := c[i+len(marker):]
-		if len(q) < 2 || q[0] != '\'' || q[len(q)-1] != '\'' {
+		orig, after, ok := shWord(c[i+len(marker):])
+		if !ok || after != "" {
 			continue
 		}
-		return c[:i+len(marker)], strings.ReplaceAll(q[1:len(q)-1], `'\''`, "'"), true
+		prefix := c[:i+len(marker)]
+		return func(cmd string) string { return prefix + shQuote(cmd) }, orig, true
 	}
-	return "", "", false
+	return nil, "", false
+}
+
+// shWord reads one single-quoted sh word (with the '\” escape) from the
+// start of s and returns it unquoted, plus the rest of s.
+func shWord(s string) (word, rest string, ok bool) {
+	if !strings.HasPrefix(s, "'") {
+		return "", "", false
+	}
+	var b strings.Builder
+	i := 1
+	for {
+		j := strings.IndexByte(s[i:], '\'')
+		if j < 0 {
+			return "", "", false
+		}
+		b.WriteString(s[i : i+j])
+		i += j + 1
+		if strings.HasPrefix(s[i:], `\''`) {
+			b.WriteByte('\'')
+			i += 3
+			continue
+		}
+		return b.String(), s[i:], true
+	}
 }
 
 // shQuote single-quotes s for sh, the inverse of splitDemurrage's unquote.
