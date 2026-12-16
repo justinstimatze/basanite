@@ -523,3 +523,31 @@ func TestHookEntriesSpillDoesNotAlias(t *testing.T) {
 		}
 	}
 }
+
+// A word shown familiarAfter times renders as its demote rung alone; a new
+// word keeps the ladder and the judge's note.
+func TestRenderHookShortensFamiliarWords(t *testing.T) {
+	ladder := []Rung{{Word: "axis"}, {Word: "core"}, {Word: "backbone"}, {Word: "spine"}}
+	rep := &Report{GeneratedAt: time.Now(), Entries: []Entry{
+		{Kind: "chronic", Lemma: "spine", Rate: 2, Ladder: ladder, JudgeNote: "Used as a metaphor. More.", DemoteTo: "core"},
+		{Kind: "chronic", Lemma: "arm", Rate: 1, Ladder: []Rung{{Word: "limb"}, {Word: "arm"}}, JudgeNote: "Loose."},
+	}}
+	l := &Ledger{Lemmas: map[string]*LedgerEntry{"spine": {Lemma: "spine", Injected: familiarAfter}}}
+	out := rep.RenderHook(5, 2, l)
+	if !strings.Contains(out, "spine (") || !strings.Contains(out, "core < [spine]\n") {
+		t.Fatalf("familiar word not cut to its demote rung:\n%s", out)
+	}
+	if strings.Contains(out, "metaphor") || strings.Contains(out, "axis") {
+		t.Fatalf("familiar word kept its ladder or note:\n%s", out)
+	}
+	if !strings.Contains(out, "limb < [arm] — Loose.") {
+		t.Fatalf("new word lost its ladder or note:\n%s", out)
+	}
+
+	// Familiar and no rung named: the note alone.
+	l.Lemmas["arm"] = &LedgerEntry{Lemma: "arm", Injected: familiarAfter}
+	out = rep.RenderHook(5, 2, l)
+	if !strings.Contains(out, "): Loose.\n") || strings.Contains(out, "limb") {
+		t.Fatalf("familiar word without a rung should print its note alone:\n%s", out)
+	}
+}

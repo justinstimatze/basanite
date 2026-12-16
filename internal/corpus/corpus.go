@@ -17,6 +17,7 @@ import (
 type Turn struct {
 	Time    time.Time
 	Project string // top-level dir under the transcript root, ~ one project
+	Session string // the transcript file's name without .jsonl: Claude Code's session id
 	Text    string
 }
 
@@ -73,8 +74,10 @@ func Read(root string, since time.Time) ([]Turn, error) {
 			return nil // malformed file: skip
 		}
 		proj := projectOf(root, path)
+		session := strings.TrimSuffix(d.Name(), ".jsonl")
 		for i := range ts {
 			ts[i].Project = proj
+			ts[i].Session = session
 		}
 		turns = append(turns, ts...)
 		return nil

@@ -662,3 +662,80 @@ func TestRunCheckCleanTextReportsNothingFlagged(t *testing.T) {
 		t.Errorf("expected a clean-text message, got %q", out)
 	}
 }
+
+// runHookCapture runs the prompt hook with a session id on stdin and returns
+// what it printed.
+func runHookCapture(t *testing.T, args []string, session string) string {
+	t.Helper()
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		inW.WriteString(`{"session_id":"` + session + `"}`)
+		inW.Close()
+	}()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIn, oldOut := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = inR, outW
+	err = runHook(args)
+	os.Stdin, os.Stdout = oldIn, oldOut
+	outW.Close()
+	inR.Close()
+	if err != nil {
+		t.Fatalf("runHook(%v) = %v", args, err)
+	}
+	out, _ := io.ReadAll(outR)
+	return string(out)
+}
+
+// A held-back session claims its injection and logs the selection it would
+// have shown, but prints nothing and leaves the ledger's shown count alone.
+// A shown session prints the block and logs the same way.
+func TestHookHoldBack(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir, err := report.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := &report.Report{GeneratedAt: time.Now(), Entries: []report.Entry{{
+		Kind: "chronic", Lemma: "spine", Rate: 1,
+		Ladder: []report.Rung{{Word: "axis"}, {Word: "backbone"}, {Word: "spine"}},
+	}}}
+	if err := rep.Save(filepath.Join(dir, "report.json")); err != nil {
+		t.Fatal(err)
+	}
+	seed := &report.Ledger{}
+	seed.Update(rep, time.Now()) // injections are counted only for lemmas a refresh has recorded
+	if err := seed.Save(filepath.Join(dir, report.LedgerName)); err != nil {
+		t.Fatal(err)
+	}
+
+	if out := runHookCapture(t, []string{"-holdback", "1"}, "held-session"); out != "" {
+		t.Fatalf("held session printed %q", out)
+	}
+	if out := runHookCapture(t, []string{"-holdback", "0"}, "shown-session"); !strings.Contains(out, "spine") {
+		t.Fatalf("shown session printed %q, want the block", out)
+	}
+
+	recs, err := report.LoadArms(filepath.Join(dir, report.ArmsName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 || recs[0].Arm != report.ArmHeld || recs[1].Arm != report.ArmShown {
+		t.Fatalf("arms log = %+v, want one held then one shown", recs)
+	}
+	if len(recs[0].Lemmas) != 1 || recs[0].Lemmas[0] != "spine" {
+		t.Fatalf("held record lemmas = %v, want [spine]", recs[0].Lemmas)
+	}
+	l, err := report.LoadLedger(filepath.Join(dir, report.LedgerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if le := l.Lemmas["spine"]; le == nil || le.Injected != 1 {
+		t.Fatalf("ledger spine = %+v, want Injected 1 (the shown session only)", le)
+	}
+}

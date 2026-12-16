@@ -262,6 +262,10 @@ func TestIsBasaniteSub(t *testing.T) {
 		{"demurrage run -- '/home/x/go/bin/basanite hook'", "hook", true},
 		{"/home/x/go/bin/demurrage run --sync -- '/home/x/go/bin/basanite hook'", "display", false},
 		{"demurrage run --sync -- '/usr/bin/other basanite hook'", "hook", false},
+		{"if [ -x '/d/demurrage' ]; then '/d/demurrage' run --sync -- '/home/x/go/bin/basanite display'; else eval '/home/x/go/bin/basanite display'; fi", "display", true},
+		{"if [ -x '/d/demurrage' ]; then '/d/demurrage' run --async -- 'basanite refresh'; else eval 'basanite refresh'; fi", "refresh", true},
+		{"if [ -x '/d/demurrage' ]; then '/d/demurrage' run --sync -- 'basanite hook'; else eval 'basanite hook'; fi", "display", false},
+		{"if [ -x '/d/demurrage' ]; then '/d/demurrage' run --sync -- 'basanite hook'; else eval 'basanite other'; fi", "hook", false},
 		{"", "hook", false},
 	}
 	for _, c := range cases {
@@ -324,5 +328,34 @@ func TestRemoveStripsWrappedHook(t *testing.T) {
 	s.Remove()
 	if cmds := promptCommands(t, s); len(cmds) != 0 {
 		t.Fatalf("wrapped hook survived -uninstall: %q", cmds)
+	}
+}
+
+// The guarded shape demurrage writes now: the hook still runs when the
+// demurrage binary is gone. It too must read as registered, keep its wrapper
+// (both copies of the command) on a repoint, and come out on -uninstall.
+const guardedFixture = `{"hooks": {"UserPromptSubmit": [{"matcher": "", "hooks": [
+  {"type": "command", "command": "if [ -x '/d/demurrage' ]; then '/d/demurrage' run --sync -- '/old/basanite hook'; else eval '/old/basanite hook'; fi"}]}]}}`
+
+func TestGuardedWrapper(t *testing.T) {
+	s, _ := loadJSON(t, guardedFixture)
+	if _, ok := s.Registered()["UserPromptSubmit"]; !ok {
+		t.Fatal("a guarded demurrage-wrapped basanite hook must count as registered")
+	}
+	s.Apply("/new/basanite")
+	want := "if [ -x '/d/demurrage' ]; then '/d/demurrage' run --sync -- '/new/basanite hook'; else eval '/new/basanite hook'; fi"
+	if cmds := promptCommands(t, s); len(cmds) != 1 || cmds[0] != want {
+		t.Fatalf("UserPromptSubmit commands = %q, want exactly [%q]", cmds, want)
+	}
+	s.Remove()
+	if cmds := promptCommands(t, s); len(cmds) != 0 {
+		t.Fatalf("guarded hook survived -uninstall: %q", cmds)
+	}
+}
+
+func TestShWordEscapes(t *testing.T) {
+	w, rest, ok := shWord(`'it'\''s here' tail`)
+	if !ok || w != "it's here" || rest != " tail" {
+		t.Fatalf("shWord = %q, %q, %v", w, rest, ok)
 	}
 }
