@@ -5,15 +5,27 @@
 A deterministic, local tool — **no LLM in the default path** — that detects
 **vocabulary tics** in your Claude Code sessions' output — words the model
 reaches for reflexively (`load-bearing`, `spine`, …) until overuse debases
-them. It measures frequency drift over the JSONL transcripts, then injects
-awareness of each tic, plus a ranked ladder of alternatives, at turn start.
+them. It measures frequency drift over the JSONL transcripts against your
+own recent baseline, ranks each tic's alternatives on a specificity ladder,
+and acts on them in three places:
+
+- **On screen** (`display`): the tic is shown as its plainer rung, or as a
+  mark you choose. You read less of it whatever the model writes; 1,228
+  swaps in 136 days on the author's machine.
+- **On the way into a file or ticket** (`writecheck`): a tic about to be
+  written through a tool call is named, with the rung to use, before it
+  ships.
+- **At turn start** (`hook`): the model is told which words it leans on.
+  Whether that lowers their rate is not yet known, so by default half of
+  sessions are held back and `basanite ledger -ab` compares the two halves.
+
 A fenced LLM judge handles the one judgment the deterministic stack can't —
 telling a term of art from a dilutable tic — and runs by default when an API
 key is configured (it falls back to deterministic without one).
 
 Basanite is the dark stone an assayer streaks a sample against to judge it —
 a touchstone. Design rationale, including what was deliberately left out,
-lives in [DESIGN.md](DESIGN.md).
+is in [DESIGN.md](DESIGN.md).
 
 ## Commands
 
@@ -33,6 +45,7 @@ basanite writecheck      # PreToolUse entry: name tics in text about to enter a 
                          #   ticket, document, or status update
 basanite ledger          # flagged tics over time — is a tic's rate falling, and did it ever reach a prompt?
                          #   -swaps: what the display hook replaced; -verdicts: does the judge answer the same twice?
+                         #   -ab: sessions that got the injection vs sessions held back from it
 basanite audit           # which curated known-tics entries have ever fired?
 basanite follow          # add terms from Wikipedia's "Signs of AI writing" that you already use
 basanite version
@@ -292,6 +305,18 @@ naming a word in order to suppress it tends to prime it instead
 The ladder reads weakest → strongest so the move can be *demote*, rather
 than a same-strength swap.
 
+**Half of sessions are held back.** Each session is put in one of two arms
+by a hash of its id (`hook -holdback 0.5`, the default). A held session goes
+through the same selection and logs it to `arms.jsonl` in the state dir, then
+injects nothing, so the two arms differ only in whether the block reached the
+prompt. `-holdback 0` injects in every session. See
+[Knowing whether it works](#knowing-whether-it-works) for the comparison.
+
+**A word you have seen thirty times gets one short line.** Its ladder and the
+judge's note are for a new word; once a word has been shown thirty times the
+line is the judge's chosen rung alone, or the judge's note alone when it chose
+none. On the author's machine that took the block from 1,607 to 1,034 bytes.
+
 The console `report` view shows every entry; the **injection is budgeted** to
 5 words and 2 phrases (`hook -top-words` / `-top-phrases`; 0 = uncapped),
 with judge notes cut to their first sentence. A model reading eighteen
@@ -462,6 +487,21 @@ and lost," and the shortlist under it is the answer: adding a word to
 inclusion — only one known-tic holds it at a time. See DESIGN.md on how the
 ranking got here.
 
+**Does injecting help? (`ledger -ab`)** The ledger above cannot say: every
+session got the injection, and over five months `running` was shown 6,333
+times while its rate rose from 1.62 to 4.30 per 1k, but `workspace` fell 69%
+without ever being shown. The hold-back answers it. For every logged
+session, `basanite ledger -ab` takes the transcript from the first claimed
+injection on and measures the rate of that session's own flagged words. It
+pools the rates by arm and, once each arm has 20 sessions with output, prints
+the shown/held ratio with a 95% bootstrap interval over sessions. A ratio below 1 means injected
+sessions use their flagged words less. Above 1 would match the finding that
+naming a forbidden word can prime it
+([Semantic Gravity Wells](https://arxiv.org/abs/2601.08070), on one 7B
+model; [ReboundBench](https://arxiv.org/abs/2511.12381)). If that is what
+the interval shows, turn injection off with `-holdback 1` and keep
+`display` and `writecheck`.
+
 ### Is the judge stable? (`ledger -verdicts`)
 
 The verdict cache is keyed on a word's ladder, and the ladder shifts when
@@ -600,6 +640,23 @@ disk) downloads the assets and verifies each against a pinned sha256:
 
 Nothing is redistributed in this repository. The binary looks for assets in
 `$BASANITE_DATA`, `./data`, then `~/.local/share/basanite`.
+
+## Prior art
+
+basanite ranks words by how much more often they appear than a baseline,
+the same family of method as Sam Paech's
+[slop-forensics](https://github.com/sam-paech/slop-forensics) and the
+[Antislop](https://arxiv.org/abs/2510.15061) paper, which predate it. Those
+compare a model's output with human text to build a model-wide slop list;
+basanite compares your sessions with their own trailing weeks, so it finds
+the words that are new or chronic for you, and it adds the ladder, the judge
+and the ledger. Antislop's sampler suppresses listed patterns during
+decoding, which needs token probabilities that the Claude API does not
+expose. [slop-guard](https://eric-tramel.github.io/blog/2026-02-18-slop-guard)
+and [defluff](https://pypi.org/project/defluff/) are fixed rule lists for
+prose. A [MessageDisplay hook](https://www.developersdigest.tech/blog/stop-claude-saying-load-bearing)
+that swaps a fixed list of phrases on screen does what `display` does for
+a list you maintain by hand. No code was taken from any of them.
 
 ## Known limitations
 

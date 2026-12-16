@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Half of sessions are held back from the injection**, and `basanite ledger
+  -ab` compares them with the other half: the session's own flagged words per
+  1k words, pooled per arm, with a bootstrap interval once each arm has 20
+  sessions. Until now every session was injected, so nothing could say whether
+  injecting helped. `hook -holdback 0` restores the old behaviour.
+- **A word shown thirty times gets a one-line entry**: the judge's rung, or
+  the judge's note when it named no rung. The author's block went from 1,607
+  to 1,034 bytes, and fallback rungs such as `cheque < [check]` no longer
+  print for terms of art.
+- **`install -status` reads demurrage's guarded wrapper**
+  (`if [ -x D ]; then D run --sync -- CMD; else eval CMD; fi`). It reported all
+  four hooks unregistered, and a re-install would have added a second copy.
+- README leads with `display` and `writecheck`, and has a prior-art section.
+- Removed two working notes from the repo root whose fixes shipped in v0.14.0
+  (`basanite check`).
+
 - **`basanite follow`** keeps `known-tics.txt` in step with Wikipedia's "Signs
   of AI writing". It adds a term only after it has stayed on the page for a
   week and only if your own transcripts already use it at the rate a curated

@@ -1220,9 +1220,8 @@ func runWritecheck(args []string) error {
 
 // runCheck is the ad hoc CLI entry point: check a real file or stdin text
 // for the same curated tics writecheck watches for, without needing to fake
-// a PreToolUse hook envelope. Documented as a real gap twice
-// (NOTES-writecheck-cli-silent-failure-2026-09-03.md, and independently by
-// a second, unrelated project three days later) — writecheck only accepts
+// a PreToolUse hook envelope. Two unrelated projects hit this gap on their
+// own (CHANGELOG v0.14.0) — writecheck only accepts
 // the full JSON envelope on stdin, so checking an arbitrary file meant
 // hand-building a fake hook payload.
 //
