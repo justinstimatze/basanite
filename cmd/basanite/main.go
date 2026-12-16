@@ -1426,8 +1426,13 @@ func runLedger(args []string) error {
 	path := fs.String("ledger", "", "ledger file (default: state dir)")
 	showSwaps := fs.Bool("swaps", false, "instead show what the display hook replaced on screen")
 	showVerdicts := fs.Bool("verdicts", false, "instead show whether the judge gives a word the same answer twice")
+	showAB := fs.Bool("ab", false, "instead compare sessions that got the injection with sessions held back from it")
+	abDir := fs.String("dir", defaultDir(), "transcript root, for -ab")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *showAB {
+		return runLedgerAB(*abDir)
 	}
 	if *showVerdicts {
 		// A third view for the same reason as -swaps: this counts what the
@@ -1481,6 +1486,37 @@ func entryCount(r *report.Report) int {
 // report, inject its rendering once per session, stay silent otherwise.
 // It must never block or fail a prompt — every abnormal case is a silent
 // success, and it touches no corpus, WordNet, or vector data.
+// runLedgerAB reads the hold-back log, tallies each logged session's own
+// flagged words in its transcript, and prints the two arms side by side.
+func runLedgerAB(transcripts string) error {
+	dir, err := report.StateDir()
+	if err != nil {
+		return err
+	}
+	recs, err := report.LoadArms(filepath.Join(dir, report.ArmsName))
+	if err != nil {
+		return err
+	}
+	if len(recs) == 0 {
+		fmt.Println("basanite ledger -ab: no hold-back log yet; the prompt hook writes one from its next injection on.")
+		return nil
+	}
+	tallies := report.GroupArms(recs)
+	since := recs[0].At
+	for _, r := range recs {
+		if r.At.Before(since) {
+			since = r.At
+		}
+	}
+	turns, err := corpus.Read(transcripts, since)
+	if err != nil {
+		return err
+	}
+	report.TallyTurns(tallies, turns)
+	fmt.Print(report.RenderAB(tallies))
+	return nil
+}
+
 func runHook(args []string) error {
 	// ContinueOnError with discarded output: ExitOnError would os.Exit(2)
 	// on a typo'd flag in settings.json, and exit 2 from a UserPromptSubmit
@@ -1494,6 +1530,7 @@ func runHook(args []string) error {
 		maxAge     = fs.Duration("max-age", 7*24*time.Hour, "ignore reports older than this")
 		topWords   = fs.Int("top-words", 5, "max word entries in the injection (0 = all)")
 		topPhrases = fs.Int("top-phrases", 2, "max phrase entries in the injection (0 = all)")
+		holdback   = fs.Float64("holdback", 0.5, "share of sessions held back from injection, so `basanite ledger -ab` can compare (0 = inject in every session)")
 	)
 	if fs.Parse(args) != nil {
 		return nil
@@ -1568,9 +1605,28 @@ func runHook(args []string) error {
 		return nil // injected recently in this session: silent
 	}
 	pruneMarkers(dir)
+	if len(shown) > 0 {
+		// The stale breadcrumb (no entries) is never held back: it reports a
+		// broken pipeline, not a word.
+		arm := report.ArmFor(in.SessionID, *holdback)
+		_ = report.AppendArm(filepath.Join(dir, report.ArmsName), report.ArmRecord{
+			Session: in.SessionID, Arm: arm, At: time.Now(), Lemmas: lemmasOf(shown),
+		})
+		if arm == report.ArmHeld {
+			return nil
+		}
+	}
 	recordInjection(dir, shown)
 	fmt.Print(out)
 	return nil
+}
+
+func lemmasOf(es []report.Entry) []string {
+	out := make([]string, 0, len(es))
+	for _, e := range es {
+		out = append(out, e.Lemma)
+	}
+	return out
 }
 
 // recordInjection notes which lemmas actually reached this prompt. It runs
@@ -1583,10 +1639,7 @@ func recordInjection(dir string, shown []report.Entry) {
 	if len(shown) == 0 {
 		return
 	}
-	lemmas := make([]string, 0, len(shown))
-	for _, e := range shown {
-		lemmas = append(lemmas, e.Lemma)
-	}
+	lemmas := lemmasOf(shown)
 	path := filepath.Join(dir, report.LedgerName)
 	l, err := report.LoadLedger(path)
 	if err != nil {
