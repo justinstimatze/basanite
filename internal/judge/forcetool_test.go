@@ -35,7 +35,7 @@ func TestForceToolKeepsTheForcedCallOnHaiku(t *testing.T) {
 }
 
 func TestForceToolUsesAStrictAutoToolOnFiveFiveModels(t *testing.T) {
-	for _, m := range []string{"claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"} {
+	for _, m := range []string{"claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"} {
 		b, schema := toolBody(m)
 		forceTool(b, "verdict")
 		if b["tool_choice"].(map[string]any)["type"] != "auto" {
